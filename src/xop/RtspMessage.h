@@ -15,6 +15,10 @@
 namespace xop
 {
 
+// Splits rtsp://ip[:port]/suffix, port is 554 when the url has none.
+// Returns false when url is not an rtsp url with an address and a suffix.
+bool SplitRtspUrl(const std::string& url, std::string& ip, uint16_t& port, std::string& suffix);
+
 class RtspRequest
 {
 public:

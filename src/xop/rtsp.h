@@ -8,6 +8,7 @@
 #include <string>
 #include "Authenticator.h"
 #include "MediaSession.h"
+#include "RtspMessage.h"
 #include "net/Acceptor.h"
 #include "net/EventLoop.h"
 #include "net/Socket.h"
@@ -48,33 +49,12 @@ public:
 
 	bool ParseRtspUrl(std::string url)
 	{
-		char ip[100] = { 0 };
-		char suffix[100] = { 0 };
-		uint16_t port = 0;
-#if !defined(WIN32) && !defined(_WIN32) /* not Windows */
-		if (sscanf(url.c_str() + 7, "%[^:]:%hu/%s", ip, &port, suffix) == 3)
-#else /* Windows */
-		if (sscanf_s(url.c_str() + 7, "%[^:]:%hu/%s", ip, 100, &port, suffix, 100) == 3)
-#endif
-		{
-			rtsp_url_info_.port = port;
-		}
-#if !defined(WIN32) && !defined(_WIN32) /* not Windows */
-		else if (sscanf(url.c_str() + 7, "%[^/]/%s", ip, suffix) == 2)
-#else /* Windows */
-		else if (sscanf_s(url.c_str() + 7, "%[^/]/%s", ip, 100, suffix, 100) == 2)
-#endif
-		{
-			rtsp_url_info_.port = 554;
-		}
-		else
+		if (!SplitRtspUrl(url, rtsp_url_info_.ip, rtsp_url_info_.port, rtsp_url_info_.suffix))
 		{
 			//LOG("%s was illegal.\n", url.c_str());
 			return false;
 		}
 
-		rtsp_url_info_.ip = ip;
-		rtsp_url_info_.suffix = suffix;
 		rtsp_url_info_.url = url;
 		return true;
 	}
