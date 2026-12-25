@@ -296,8 +296,9 @@ bool RtspRequest::ParseAuthorization(std::string& message)
 	std::size_t pos = message.find("Authorization");
 	if (pos != std::string::npos) {
 		if ((pos = message.find("response=")) != std::string::npos) {
-			auth_response_ = message.substr(pos + 10, 32);
-			if (auth_response_.size() == 32) {
+			// substr throws when it starts past the end of the message
+			if (message.size() >= pos + 10 + 32) {
+				auth_response_ = message.substr(pos + 10, 32);
 				return true;
 			}
 		}
