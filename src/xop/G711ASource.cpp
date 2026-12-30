@@ -36,7 +36,7 @@ G711ASource::~G711ASource()
 string G711ASource::GetMediaDescription(uint16_t port)
 {
 	char buf[100] = {0};
-	sprintf(buf, "m=audio %hu RTP/AVP 8", port);
+	snprintf(buf, sizeof(buf), "m=audio %hu RTP/AVP 8", port);
 	return string(buf);
 }
 	

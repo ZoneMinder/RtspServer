@@ -53,6 +53,11 @@ void MediaSession::AddNotifyDisconnectedCallback(const NotifyDisconnectedCallbac
 bool MediaSession::AddSource(MediaChannelId channel_id, MediaSource* source)
 {
 	source->SetSendFrameCallback([this](MediaChannelId channel_id, RtpPacket pkt) {
+		// Every copy below goes into a buffer of this size.
+		if (pkt.size > RTP_PACKET_BUFFER_SIZE) {
+			return false;
+		}
+
 		std::forward_list<std::shared_ptr<RtpConnection>> clients;
 		std::map<int, RtpPacket> packets;
 		{

@@ -60,7 +60,7 @@ std::string H265Source::Base64Encode(const uint8_t* data, size_t size)
 string H265Source::GetMediaDescription(uint16_t port)
 {
 	char buf[100] = {0};
-	sprintf(buf, "m=video %hu RTP/AVP 96", port);
+	snprintf(buf, sizeof(buf), "m=video %hu RTP/AVP 96", port);
 	return string(buf);
 }
 	
@@ -74,15 +74,14 @@ string H265Source::GetAttribute()
 		std::string sps_b64 = Base64Encode(sps_.data(), sps_.size());
 		std::string pps_b64 = Base64Encode(pps_.data(), pps_.size());
 
-		char buf[1024];
-		sprintf(buf, "\r\na=fmtp:96 sprop-vps=%s;sprop-sps=%s;sprop-pps=%s",
-				vps_b64.c_str(), sps_b64.c_str(), pps_b64.c_str());
-		attr += buf;
+		// The camera chooses the size of these, so they may not go through a
+		// fixed size buffer.
+		attr += "\r\na=fmtp:96 sprop-vps=" + vps_b64 + ";sprop-sps=" + sps_b64 + ";sprop-pps=" + pps_b64;
 	}
 
 	if (width_ > 0 && height_ > 0) {
 		char buf[64];
-		sprintf(buf, "\r\na=x-dimensions:%u,%u", width_, height_);
+		snprintf(buf, sizeof(buf), "\r\na=x-dimensions:%u,%u", width_, height_);
 		attr += buf;
 	}
 	return attr;

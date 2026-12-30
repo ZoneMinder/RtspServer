@@ -66,10 +66,10 @@ void Logger::Log(Priority priority, const char* __file, const char* __func, int 
 	std::unique_lock<std::mutex> lock(mutex_);
 
 	char buf[2048] = {0};
-	sprintf(buf, "[%s][%s:%s:%d] ", Priority_To_String[priority],  __file, __func, __line);
+	snprintf(buf, sizeof(buf), "[%s][%s:%s:%d] ", Priority_To_String[priority],  __file, __func, __line);
 	va_list args;
 	va_start(args, fmt);
-	vsprintf(buf + strlen(buf), fmt, args);
+	vsnprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), fmt, args);
 	va_end(args);
 	this->Write(std::string(buf));
 }
@@ -79,10 +79,10 @@ void Logger::Log2(Priority priority, const char *fmt, ...)
 	std::unique_lock<std::mutex> lock(mutex_);
 
 	char buf[4096] = { 0 };
-	sprintf(buf, "[%s] ", Priority_To_String[priority]);  
+	snprintf(buf, sizeof(buf), "[%s] ", Priority_To_String[priority]);  
 	va_list args;
 	va_start(args, fmt);
-	vsprintf(buf + strlen(buf), fmt, args);
+	vsnprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), fmt, args);
 	va_end(args);
 	this->Write(std::string(buf));
 }

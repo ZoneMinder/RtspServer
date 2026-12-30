@@ -12,6 +12,8 @@
 #define RTP_VERSION			   2
 #define RTP_TCP_HEAD_SIZE	   4
 #define RTP_VPX_HEAD_SIZE	   1
+// Size of the buffer every RtpPacket owns: interleaved header, RTP header, payload.
+#define RTP_PACKET_BUFFER_SIZE 1600
 
 #define RTP_HEADER_BIG_ENDIAN  0
 
@@ -76,7 +78,7 @@ struct MediaChannelInfo
 struct RtpPacket
 {
 	RtpPacket()
-		: data(new uint8_t[1600], std::default_delete<uint8_t[]>())
+		: data(new uint8_t[RTP_PACKET_BUFFER_SIZE], std::default_delete<uint8_t[]>())
 	{
 		type = 0;
 		size = 0;

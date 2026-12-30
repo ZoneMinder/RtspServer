@@ -65,7 +65,7 @@ string AV1Source::GetMediaDescription(uint16_t port)
 		return string(buf);
 	}
 	char buf[100] = {0};
-	sprintf(buf, "m=video %hu RTP/AVP 98", port);
+	snprintf(buf, sizeof(buf), "m=video %hu RTP/AVP 98", port);
 	return string(buf);
 }
 
@@ -89,13 +89,13 @@ string AV1Source::GetAttribute()
 		// Level is more complex to extract - use a reasonable default
 		// For now, just include the profile
 		char buf[256];
-		sprintf(buf, "\r\na=fmtp:98 profile=%u", seq_profile);
+		snprintf(buf, sizeof(buf), "\r\na=fmtp:98 profile=%u", seq_profile);
 		attr += buf;
 	}
 
 	if (width_ > 0 && height_ > 0) {
 		char buf[64];
-		sprintf(buf, "\r\na=x-dimensions:%u,%u", width_, height_);
+		snprintf(buf, sizeof(buf), "\r\na=x-dimensions:%u,%u", width_, height_);
 		attr += buf;
 	}
 	return attr;
@@ -114,6 +114,11 @@ bool AV1Source::HandleFrame(MediaChannelId channelId, AVFrame frame)
 		// The payload is already a complete RTP payload produced by ffmpeg's RTP
 		// muxer; just wrap it (no aggregation/fragmentation here). frame.last is
 		// the RTP marker for the final packet of the temporal unit.
+		// The caller packetised it, so nothing here has limited its size yet.
+		if (frame_size > RTP_PACKET_BUFFER_SIZE - RTP_TCP_HEAD_SIZE - RTP_HEADER_SIZE) {
+			return false;
+		}
+
 		RtpPacket rtp_pkt;
 		rtp_pkt.type = frame.type;
 		rtp_pkt.timestamp = frame.timestamp;

@@ -35,7 +35,7 @@ VP8Source::~VP8Source()
 string VP8Source::GetMediaDescription(uint16_t port)
 {
     char buf[100] = { 0 };
-    sprintf(buf, "m=video %hu RTP/AVP 96", port);
+    snprintf(buf, sizeof(buf), "m=video %hu RTP/AVP 96", port);
     return string(buf);
 }
 

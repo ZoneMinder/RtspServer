@@ -40,7 +40,7 @@ AACSource::~AACSource()
 string AACSource::GetMediaDescription(uint16_t port)
 {
 	char buf[100] = { 0 };
-	sprintf(buf, "m=audio %hu RTP/AVP 97", port); // \r\nb=AS:64
+	snprintf(buf, sizeof(buf), "m=audio %hu RTP/AVP 97", port); // \r\nb=AS:64
 	return string(buf);
 }
 
@@ -55,7 +55,7 @@ static uint32_t AACSampleRate[16] =
 string AACSource::GetAttribute()  // RFC 3640
 {
 	char buf[500] = { 0 };
-	sprintf(buf, "a=rtpmap:97 MPEG4-GENERIC/%u/%u\r\n", samplerate_, channels_);
+	snprintf(buf, sizeof(buf), "a=rtpmap:97 MPEG4-GENERIC/%u/%u\r\n", samplerate_, channels_);
 
 	uint8_t index = 0;
 	for (index = 0; index < 16; index++) {
@@ -71,8 +71,8 @@ string AACSource::GetAttribute()  // RFC 3640
 	uint8_t profile = 1;
 	char config[10] = {0};
 
-	sprintf(config, "%02x%02x", (uint8_t)((profile+1) << 3)|(index >> 1), (uint8_t)((index << 7)|(channels_<< 3)));
-	sprintf(buf+strlen(buf),
+	snprintf(config, sizeof(config), "%02x%02x", (uint8_t)((profile+1) << 3)|(index >> 1), (uint8_t)((index << 7)|(channels_<< 3)));
+	snprintf(buf+strlen(buf), sizeof(buf)-strlen(buf),
 			"a=fmtp:97 profile-level-id=1;"
 			"mode=AAC-hbr;"
 			"sizelength=13;indexlength=3;indexdeltalength=3;"
@@ -93,6 +93,11 @@ bool AACSource::HandleFrame(MediaChannelId channel_id, AVFrame frame)
 	int adts_size = 0;
 	if (has_adts_) {
 		adts_size = ADTS_SIZE;
+	}
+
+	// A frame shorter than its ADTS header would make frame_size wrap around.
+	if (frame.buffer.size() < (size_t)adts_size) {
+		return false;
 	}
 
 	uint8_t *frame_buf = frame.buffer.data() + adts_size;
