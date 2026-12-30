@@ -32,12 +32,33 @@ bool DigestAuthenticator::Authenticate(
   std::string cmd = rtsp_request->MethodToString[rtsp_request->GetMethod()];
   std::string url = rtsp_request->GetRtspUrl();
 
-  if (nonce_.size() > 0 && (GetResponse(nonce_, cmd, url) == rtsp_request->GetAuthResponse())) {
-    return true;
-  } else {
-#if 0
-#endif
+  std::string given = rtsp_request->GetAuthResponse();
+  if (given.empty()) {
     return false;
+  }
+
+  // The request does not say which nonce it answers, so try each one that is
+  // still good. Every one is compared in full, so the time taken does not show
+  // how much of a response was right.
+  std::lock_guard<std::mutex> lock(mutex_);
+  DropOldNonces();
+  bool found = false;
+  for (const auto &issued : nonces_) {
+    std::string expected = GetResponse(issued.first, cmd, url);
+    unsigned char diff = (expected.size() != given.size());
+    for (size_t i = 0; i < expected.size() && i < given.size(); i++) {
+      diff |= (unsigned char)(expected[i] ^ given[i]);
+    }
+    found |= (diff == 0);
+  }
+  return found;
+}
+
+void DigestAuthenticator::DropOldNonces()
+{
+  auto now = std::chrono::steady_clock::now();
+  while (!nonces_.empty() && (now - nonces_.front().second > std::chrono::seconds(60) || nonces_.size() > kMaxNonces)) {
+    nonces_.pop_front();
   }
 }
 
@@ -46,6 +67,14 @@ size_t DigestAuthenticator::GetFailedResponse(
     std::shared_ptr<char> buf,
     size_t size)
 {
-  nonce_ = md5::generate_nonce();
-  return rtsp_request->BuildUnauthorizedRes(buf.get(), size, realm_.c_str(), nonce_.c_str());
+  // Each failed request gets a nonce of its own and the earlier ones stay good
+  // for a while. With a single nonce, any other client's request replaced the
+  // one a client was about to answer, and nothing ever retired a nonce.
+  std::string nonce = md5::generate_nonce();
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    nonces_.emplace_back(nonce, std::chrono::steady_clock::now());
+    DropOldNonces();
+  }
+  return rtsp_request->BuildUnauthorizedRes(buf.get(), size, realm_.c_str(), nonce.c_str());
 }

@@ -6,8 +6,12 @@
 
 #include "Authenticator.h"
 
+#include <chrono>
 #include <cstdint>
+#include <deque>
+#include <mutex>
 #include <string>
+#include <utility>
 
 namespace xop
 {
@@ -36,7 +40,13 @@ private:
 	std::string realm_;
 	std::string username_;
 	std::string password_;
-	std::string nonce_;
+
+	void DropOldNonces();
+
+	static const size_t kMaxNonces = 256;
+
+	std::mutex mutex_;
+	std::deque<std::pair<std::string, std::chrono::steady_clock::time_point>> nonces_;
 };
 
 }
