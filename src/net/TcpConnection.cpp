@@ -36,7 +36,9 @@ void TcpConnection::Send(std::shared_ptr<char> data, uint32_t size)
 {
 	if (!is_closed_) {
 		mutex_.lock();
-		if (!write_buffer_->Append(data, size))
+		if (write_buffer_->IsFull())
+			DropStalledClient();
+		else if (!write_buffer_->Append(data, size))
       std::cerr << "write_buffer failed" << std::endl;
 		mutex_.unlock();
 
@@ -48,11 +50,28 @@ void TcpConnection::Send(const char *data, uint32_t size)
 {
 	if (!is_closed_) {
 		mutex_.lock();
-		if ( !write_buffer_->Append(data, size))
+		if (write_buffer_->IsFull())
+			DropStalledClient();
+		else if ( !write_buffer_->Append(data, size))
       std::cerr << "write_buffer failed" << std::endl;
 		mutex_.unlock();
 
 		this->HandleWrite();
+	}
+}
+
+// Called with mutex_ held. A client that stops reading would otherwise keep its queue full forever.
+void TcpConnection::DropStalledClient()
+{
+	if (overflowed_) {
+		return;
+	}
+	// The event queue may be full as well. Then nothing was queued, so leave
+	// the flag clear and try again on the next packet.
+	auto conn = shared_from_this();
+	if (task_scheduler_->AddTriggerEvent([conn]() { conn->Close(); })) {
+		overflowed_ = true;
+		std::cerr << "write_buffer full, client is not reading, closing connection" << std::endl;
 	}
 }
 
