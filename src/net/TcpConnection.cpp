@@ -66,12 +66,13 @@ void TcpConnection::DropStalledClient()
 	if (overflowed_) {
 		return;
 	}
-	overflowed_ = true;
-	std::cerr << "write_buffer full, client is not reading, closing connection" << std::endl;
+	// The event queue may be full as well. Then nothing was queued, so leave
+	// the flag clear and try again on the next packet.
 	auto conn = shared_from_this();
-	task_scheduler_->AddTriggerEvent([conn]() {
-		conn->Close();
-	});
+	if (task_scheduler_->AddTriggerEvent([conn]() { conn->Close(); })) {
+		overflowed_ = true;
+		std::cerr << "write_buffer full, client is not reading, closing connection" << std::endl;
+	}
 }
 
 void TcpConnection::Disconnect()
