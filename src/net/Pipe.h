@@ -23,7 +23,7 @@ public:
 	SOCKET Write() const { return pipe_fd_[1]; }
 	
 private:
-	SOCKET pipe_fd_[2];
+	SOCKET pipe_fd_[2] = { INVALID_SOCKET, INVALID_SOCKET };
 };
 
 }

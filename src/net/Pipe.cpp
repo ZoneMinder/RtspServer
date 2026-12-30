@@ -71,8 +71,7 @@ bool Pipe::Create()
 	for (int i = 0; i < 2; i++) {
 		if (fcntl(pipe_fd_[i], F_SETFL, fcntl(pipe_fd_[i], F_GETFL) | O_NONBLOCK) < 0 ||
 		    fcntl(pipe_fd_[i], F_SETFD, FD_CLOEXEC) < 0) {
-			::close(pipe_fd_[0]);
-			::close(pipe_fd_[1]);
+			Close();
 			return false;
 		}
 	}
@@ -100,12 +99,18 @@ int Pipe::Read(void *buf, int len)
 
 void Pipe::Close()
 {
+	// TaskScheduler closes the pipe and then the destructor does. The second
+	// time must not close the numbers again, they may belong to something else.
+	for (int i = 0; i < 2; i++) {
+		if (pipe_fd_[i] == INVALID_SOCKET) {
+			continue;
+		}
 #if defined(WIN32) || defined(_WIN32) 
-	closesocket(pipe_fd_[0]);
-	closesocket(pipe_fd_[1]);
+		closesocket(pipe_fd_[i]);
 #else /* Not Windows */
-	::close(pipe_fd_[0]);
-	::close(pipe_fd_[1]);
+		::close(pipe_fd_[i]);
 #endif
+		pipe_fd_[i] = INVALID_SOCKET;
+	}
 
 }

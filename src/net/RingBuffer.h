@@ -38,6 +38,10 @@ public:
 	{
 		if(num_datas_ > 0) {
 			data = std::move(buffer_[get_pos_]);
+			// A moved-from value may still hold what it held. libc++ leaves a
+			// small std::function intact, and the connection it captured then
+			// stayed open until the slot was used again.
+			buffer_[get_pos_] = T();
 			Add(get_pos_);
 			num_datas_--;
 			return true;

@@ -60,6 +60,13 @@ void Acceptor::OnAccept()
 	std::lock_guard<std::mutex> locker(mutex_);
 
 	SOCKET socket = tcp_socket_->Accept();
+#if !defined(WIN32) && !defined(_WIN32) && !defined(__linux) && !defined(__linux__)
+	// These platforms poll with select(), which cannot watch this descriptor.
+	if (socket >= FD_SETSIZE) {
+		SocketUtil::Close(socket);
+		return;
+	}
+#endif
 	if (socket > 0) {
 		if (new_connection_callback_) {
 			new_connection_callback_(socket);
