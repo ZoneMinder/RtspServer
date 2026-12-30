@@ -2,6 +2,7 @@
 #include "Acceptor.h"
 #include "EventLoop.h"
 #include "Logger.h"
+#include "SocketUtil.h"
 #include <cstdio>  
 
 using namespace xop;
@@ -14,6 +15,16 @@ TcpServer::TcpServer(EventLoop* event_loop)
 	, is_started_(false)
 {
 	acceptor_->SetNewConnectionCallback([this](SOCKET sockfd) {
+		{
+			// Without a limit, connections that are opened and left idle use up
+			// the descriptors of the whole process.
+			std::lock_guard<std::mutex> locker(mutex_);
+			if (max_connections_ > 0 && connections_.size() >= max_connections_) {
+				SocketUtil::Close(sockfd);
+				return;
+			}
+		}
+
 		TcpConnection::Ptr conn = this->OnConnect(sockfd);
 		if (conn) {
 			this->AddConnection(sockfd, conn);
