@@ -16,6 +16,8 @@ RtpConnection::RtpConnection(std::weak_ptr<TcpConnection> rtsp_connection)
 	for(int chn=0; chn<MAX_MEDIA_CHANNEL; chn++) {
 		rtpfd_[chn] = 0;
 		rtcpfd_[chn] = 0;
+		local_rtp_port_[chn] = 0;
+		local_rtcp_port_[chn] = 0;
 		memset(&media_channel_info_[chn], 0, sizeof(media_channel_info_[chn]));
 		media_channel_info_[chn].rtp_header.version = RTP_VERSION;
 		media_channel_info_[chn].packet_seq = rd()&0xffff;
@@ -23,6 +25,12 @@ RtpConnection::RtpConnection(std::weak_ptr<TcpConnection> rtsp_connection)
 		media_channel_info_[chn].rtp_header.ts = htonl(rd());
 		media_channel_info_[chn].rtp_header.ssrc = htonl(rd());
 	}
+
+	// The id goes to the client in the Session header. It used to be the address
+	// of this object, which told the client where the heap is.
+	do {
+		rtp_session_id_ = rd();
+	} while (rtp_session_id_ == 0);
 
 	auto conn = rtsp_connection_.lock();
 	rtsp_ip_ = conn->GetIp();
@@ -59,10 +67,11 @@ bool RtpConnection::SetupRtpOverTcp(MediaChannelId channel_id, uint16_t rtp_chan
 		return false;
 	}
 
+	// rtpfd_ and rtcpfd_ stay 0: the packets go out through the RTSP connection,
+	// which owns its socket and closes it. Storing it here made the destructor
+	// close it again, once for each array and track.
 	media_channel_info_[channel_id].rtp_channel = rtp_channel;
 	media_channel_info_[channel_id].rtcp_channel = rtcp_channel;
-	rtpfd_[channel_id] = conn->GetSocket();
-	rtcpfd_[channel_id] = conn->GetSocket();
 	media_channel_info_[channel_id].is_setup = true;
 	transport_mode_ = RTP_OVER_TCP;
 
@@ -92,16 +101,27 @@ bool RtpConnection::SetupRtpOverUdp(MediaChannelId channel_id, uint16_t rtp_port
 		local_rtp_port_[channel_id] = rd() & 0xfffe;
 		local_rtcp_port_[channel_id] =local_rtp_port_[channel_id] + 1;
 
+		// A closed socket must not stay in rtpfd_ or rtcpfd_, the destructor
+		// would close whatever has that number by then.
 		rtpfd_[channel_id] = ::socket(AF_INET, SOCK_DGRAM, 0);
+		if(rtpfd_[channel_id] <= 0) {
+			rtpfd_[channel_id] = 0;
+			continue;
+		}
 		if(!SocketUtil::Bind(rtpfd_[channel_id], "0.0.0.0",  local_rtp_port_[channel_id])) {
 			SocketUtil::Close(rtpfd_[channel_id]);
+			rtpfd_[channel_id] = 0;
 			continue;
 		}
 
 		rtcpfd_[channel_id] = ::socket(AF_INET, SOCK_DGRAM, 0);
-		if(!SocketUtil::Bind(rtcpfd_[channel_id], "0.0.0.0", local_rtcp_port_[channel_id])) {
+		if(rtcpfd_[channel_id] <= 0 || !SocketUtil::Bind(rtcpfd_[channel_id], "0.0.0.0", local_rtcp_port_[channel_id])) {
 			SocketUtil::Close(rtpfd_[channel_id]);
-			SocketUtil::Close(rtcpfd_[channel_id]);
+			rtpfd_[channel_id] = 0;
+			if(rtcpfd_[channel_id] > 0) {
+				SocketUtil::Close(rtcpfd_[channel_id]);
+			}
+			rtcpfd_[channel_id] = 0;
 			continue;
 		}
 
@@ -135,8 +155,13 @@ bool RtpConnection::SetupRtpOverMulticast(MediaChannelId channel_id, std::string
        
 		local_rtp_port_[channel_id] = rd() & 0xfffe;
 		rtpfd_[channel_id] = ::socket(AF_INET, SOCK_DGRAM, 0);
+		if (rtpfd_[channel_id] <= 0) {
+			rtpfd_[channel_id] = 0;
+			continue;
+		}
 		if (!SocketUtil::Bind(rtpfd_[channel_id], "0.0.0.0", local_rtp_port_[channel_id])) {
 			SocketUtil::Close(rtpfd_[channel_id]);
+			rtpfd_[channel_id] = 0;
 			continue;
 		}
 
