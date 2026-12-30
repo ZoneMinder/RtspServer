@@ -82,6 +82,11 @@ bool RtspConnection::OnRead(BufferReader& buffer)
 
 void RtspConnection::OnClose()
 {
+	LeaveSession();
+}
+
+void RtspConnection::LeaveSession()
+{
 	if(session_id_ != 0) {
 		auto rtsp = rtsp_.lock();
 		if (rtsp) {
@@ -90,12 +95,14 @@ void RtspConnection::OnClose()
 				media_session->RemoveClient(this->GetSocket());
 			}
 		}
+		session_id_ = 0;
 	}
 
 	for(int chn=0; chn<MAX_MEDIA_CHANNEL; chn++) {
 		if(rtcp_channels_[chn] && !rtcp_channels_[chn]->IsNoneEvent()) {
 			task_scheduler_->RemoveChannel(rtcp_channels_[chn]);
 		}
+		rtcp_channels_[chn] = nullptr;
 	}
 }
 
@@ -109,10 +116,16 @@ bool RtspConnection::HandleRtspRequest(BufferReader& buffer)
 	}
 #endif
 
+	if (buffer.Peek()[0] == '$') {
+		HandleRtcp(buffer);
+		if (buffer.ReadableBytes() == 0 || buffer.Peek()[0] == '$') {
+			return true;
+		}
+	}
+
 	if (rtsp_request_->ParseRequest(&buffer)) {
 		RtspRequest::Method method = rtsp_request_->GetMethod();
 		if(method == RtspRequest::RTCP) {
-			HandleRtcp(buffer);
 			return true;
 		}
 		else if(!rtsp_request_->GotAll()) {
@@ -205,12 +218,18 @@ void RtspConnection::SendRtspMessage(std::shared_ptr<char> buf, uint32_t size)
 
 void RtspConnection::HandleRtcp(BufferReader& buffer)
 {
-	char *peek = buffer.Peek();
-	if(peek[0] == '$' &&  buffer.ReadableBytes() > 4) {
-		uint32_t pkt_size = peek[2]<<8 | peek[3];
-		if(pkt_size +4 >=  buffer.ReadableBytes()) {
-			buffer.Retrieve(pkt_size +4);
+	// Drop every complete interleaved packet. One that has not all arrived yet
+	// stays in the buffer; OnRead() empties the buffer when it grows too large.
+	// The length bytes are unsigned: as plain char a value over 127 became a
+	// huge size, and the old test for a complete packet was the wrong way round,
+	// so an RTSP request that followed a packet in the same read was lost.
+	while(buffer.ReadableBytes() >= 4 && buffer.Peek()[0] == '$') {
+		const uint8_t *peek = (const uint8_t *)buffer.Peek();
+		uint32_t pkt_size = ((uint32_t)peek[2] << 8) | peek[3];
+		if(pkt_size + 4 > buffer.ReadableBytes()) {
+			break;
 		}
+		buffer.Retrieve(pkt_size + 4);
 	}
 }
 
@@ -231,6 +250,10 @@ void RtspConnection::HandleCmdOption()
 
 void RtspConnection::HandleCmdDescribe()
 {
+	// DESCRIBE chooses the stream, so it is checked every time. An earlier
+	// request that passed says nothing about this url: the authenticator may
+	// allow a client one stream and not another.
+	has_auth_ = false;
 	if (authenticator_!=nullptr && !HandleAuthentication()) {
 		return;
 	}
@@ -252,6 +275,15 @@ void RtspConnection::HandleCmdDescribe()
 		size = rtsp_request_->BuildNotFoundRes(res.get(), 4096);
 	}
 	else {
+		// A connection plays one stream. Moving to another one starts again:
+		// staying a client of the first would send both to this connection, and
+		// the tracks set up for the first must not carry the second.
+		if (session_id_ != 0 && session_id_ != media_session->GetMediaSessionId()) {
+			LeaveSession();
+			rtp_conn_.reset(new RtpConnection(shared_from_this()));
+			conn_state_ = START_CONNECT;
+		}
+
 		session_id_ = media_session->GetMediaSessionId();
 		media_session->AddClient(this->GetSocket(), rtp_conn_);
 
@@ -292,7 +324,7 @@ void RtspConnection::HandleCmdSetup()
 		media_session = rtsp->LookMediaSession(session_id_);
 	}
 
-	if(!rtsp || !media_session)  {
+	if(!rtsp || !media_session || rtp_conn_ == nullptr)  {
 		goto server_error;
 	}
 
@@ -306,7 +338,7 @@ void RtspConnection::HandleCmdSetup()
 		std::string multicast_ip = media_session->GetMulticastIp();
 		if(rtsp_request_->GetTransportMode() == RTP_OVER_MULTICAST) {
 			uint16_t port = media_session->GetMulticastPort(channel_id);
-			uint16_t session_id = rtp_conn_->GetRtpSessionId();
+			uint32_t session_id = rtp_conn_->GetRtpSessionId();
 			if (!rtp_conn_->SetupRtpOverMulticast(channel_id, multicast_ip.c_str(), port)) {
 				goto server_error;
 			}
@@ -321,7 +353,7 @@ void RtspConnection::HandleCmdSetup()
 		if(rtsp_request_->GetTransportMode() == RTP_OVER_TCP) {
 			uint16_t rtp_channel = rtsp_request_->GetRtpChannel();
 			uint16_t rtcp_channel = rtsp_request_->GetRtcpChannel();
-			uint16_t session_id = rtp_conn_->GetRtpSessionId();
+			uint32_t session_id = rtp_conn_->GetRtpSessionId();
 
 			rtp_conn_->SetupRtpOverTcp(channel_id, rtp_channel, rtcp_channel);
 			size = rtsp_request_->BuildSetupTcpRes(res.get(), 4096, rtp_channel, rtcp_channel, session_id);
@@ -329,7 +361,7 @@ void RtspConnection::HandleCmdSetup()
 		else if(rtsp_request_->GetTransportMode() == RTP_OVER_UDP) {
 			uint16_t peer_rtp_port = rtsp_request_->GetRtpPort();
 			uint16_t peer_rtcp_port = rtsp_request_->GetRtcpPort();
-			uint16_t session_id = rtp_conn_->GetRtpSessionId();
+			uint32_t session_id = rtp_conn_->GetRtpSessionId();
 
 			if(rtp_conn_->SetupRtpOverUdp(channel_id, peer_rtp_port, peer_rtcp_port)) {
 				SOCKET rtcp_fd = rtp_conn_->GetRtcpSocket(channel_id);
@@ -380,7 +412,7 @@ void RtspConnection::HandleCmdPlay()
 	conn_state_ = START_PLAY;
 	rtp_conn_->Play();
 
-	uint16_t session_id = rtp_conn_->GetRtpSessionId();
+	uint32_t session_id = rtp_conn_->GetRtpSessionId();
 	std::shared_ptr<char> res(new char[2048], std::default_delete<char[]>());
 
 	int size = rtsp_request_->BuildPlayRes(res.get(), 2048, nullptr, session_id);
@@ -395,7 +427,7 @@ void RtspConnection::HandleCmdTeardown()
 
 	rtp_conn_->Teardown();
 
-	uint16_t session_id = rtp_conn_->GetRtpSessionId();
+	uint32_t session_id = rtp_conn_->GetRtpSessionId();
 	std::shared_ptr<char> res(new char[2048], std::default_delete<char[]>());
 	int size = rtsp_request_->BuildTeardownRes(res.get(), 2048, session_id);
 	SendRtspMessage(res, size);
@@ -409,7 +441,7 @@ void RtspConnection::HandleCmdGetParamter()
 		return;
 	}
 
-	uint16_t session_id = rtp_conn_->GetRtpSessionId();
+	uint32_t session_id = rtp_conn_->GetRtpSessionId();
 	std::shared_ptr<char> res(new char[2048], std::default_delete<char[]>());
 	int size = rtsp_request_->BuildGetParamterRes(res.get(), 2048, session_id);
 	SendRtspMessage(res, size);

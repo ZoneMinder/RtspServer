@@ -614,21 +614,26 @@ size_t RtspRequest::BuildUnauthorizedRes(const char* buf, size_t buf_size, const
 
 bool RtspResponse::ParseResponse(xop::BufferReader *buffer)
 {
-	if (strstr(buffer->Peek(), "\r\n\r\n") != NULL) {
-		if (strstr(buffer->Peek(), "OK") == NULL) {
+	// The buffer has no terminator, so it is searched as a string of its own
+	// length. strstr() read on past the end of it.
+	string message(buffer->Peek(), buffer->ReadableBytes());
+	size_t end = message.find("\r\n\r\n");
+	if (end != string::npos) {
+		message.resize(end);
+		if (message.find("OK") == string::npos) {
 			return false;
 		}
 
-		char* ptr = strstr(buffer->Peek(), "Session");
-		if (ptr != NULL) {
-			char* colon = strchr(ptr, ':');
+		size_t pos = message.find("Session");
+		if (pos != string::npos) {
+			size_t colon = message.find(':', pos);
 			string session_id;
-			if (colon != NULL && istringstream(colon + 1) >> session_id)
+			if (colon != string::npos && istringstream(message.substr(colon + 1)) >> session_id)
 				session_ = session_id;
 		}
 
 		cseq_++;
-		buffer->RetrieveUntil("\r\n\r\n");
+		buffer->Retrieve(end + 4);
 	}
 
 	return true;

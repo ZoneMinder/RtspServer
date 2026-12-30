@@ -104,9 +104,9 @@ private:
 	bool ParseMediaChannel(std::string& message);
 	bool ParseAuthorization(std::string& message);
 
-	Method method_;
-	MediaChannelId channel_id_;
-	TransportMode transport_;
+	Method method_ = NONE;
+	MediaChannelId channel_id_ = channel_0;
+	TransportMode transport_ = RTP_OVER_TCP;
 	std::string auth_response_;
 	std::unordered_map<std::string, std::pair<std::string, uint32_t>> request_line_param_;
 	std::unordered_map<std::string, std::pair<std::string, uint32_t>> header_line_param_;
@@ -147,7 +147,7 @@ public:
 	int BuildRecordReq(const char* buf, int buf_size);
 
 private:
-	Method method_;
+	Method method_ = NONE;
 	uint32_t cseq_ = 0;
 	std::string user_agent_;
 	std::string rtsp_url_;
