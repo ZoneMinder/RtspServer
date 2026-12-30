@@ -34,6 +34,14 @@ void SelectTaskScheduler::UpdateChannel(ChannelPtr channel)
 
 	SOCKET socket = channel->GetSocket();
 
+#if !defined(WIN32) && !defined(_WIN32)
+	// An fd_set holds FD_SETSIZE descriptors. FD_SET() with a larger one writes
+	// outside it.
+	if(socket < 0 || socket >= FD_SETSIZE) {
+		return;
+	}
+#endif
+
 	if(channels_.find(socket) != channels_.end()) {
 		if(channel->IsNoneEvent()) {
 			is_fd_read_reset_ = true;

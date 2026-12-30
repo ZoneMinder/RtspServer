@@ -32,6 +32,11 @@ public:
 	uint16_t GetPort() const 
 	{ return port_; }
 
+	// The most connections held at once, 0 for no limit. Further ones are closed
+	// as they arrive.
+	void SetMaxConnections(size_t max_connections)
+	{ max_connections_ = max_connections; }
+
 protected:
 	virtual TcpConnection::Ptr OnConnect(SOCKET sockfd);
 	virtual void AddConnection(SOCKET sockfd, TcpConnection::Ptr tcp_conn);
@@ -42,6 +47,7 @@ protected:
 	std::string ip_;
 	std::unique_ptr<Acceptor> acceptor_; 
 	bool is_started_;
+	size_t max_connections_ = 512;
 	std::mutex mutex_;
 	std::unordered_map<SOCKET, TcpConnection::Ptr> connections_;
 };

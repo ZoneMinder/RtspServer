@@ -44,7 +44,8 @@ void TaskScheduler::Start()
 	signal(SIGKILL, SIG_IGN);
 #endif     
 #endif     
-	is_shutdown_ = false;
+	// is_shutdown_ starts false. Setting it here undid a Stop() that came before
+	// the thread got this far, and the loop then never ended.
 	while (!is_shutdown_) {
 		this->HandleTriggerEvent();
 		this->timer_queue_.HandleTimerEvent();

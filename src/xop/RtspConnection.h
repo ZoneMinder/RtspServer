@@ -89,6 +89,7 @@ private:
 
 	bool OnRead(BufferReader& buffer);
 	void OnClose();
+	void LeaveSession();
 	void HandleRtcp(SOCKET sockfd);
 	void HandleRtcp(BufferReader& buffer);   
 	bool HandleRtspRequest(BufferReader& buffer);

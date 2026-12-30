@@ -449,10 +449,14 @@ inline std::string generate_nonce()
 {
 	std::random_device rd;
 
-	auto timePoint = std::chrono::time_point_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now());
-	uint32_t timestamp = (uint32_t)timePoint.time_since_epoch().count();
+	// Four random words. The clock plus one random word gave a nonce only
+	// 32 bits of choice.
+	std::string seed;
+	for (int i = 0; i < 4; i++) {
+		seed += std::to_string(rd()) + ":";
+	}
 
-	return md5_hash_hex(std::to_string(timestamp + rd()));
+	return md5_hash_hex(seed);
 }
 
 } // md5

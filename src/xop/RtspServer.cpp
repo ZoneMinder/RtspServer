@@ -99,6 +99,23 @@ bool RtspServer::PushFrame(MediaSessionId session_id, MediaChannelId channel_id,
 
 TcpConnection::Ptr RtspServer::OnConnect(SOCKET sockfd)
 {	
-	return std::make_shared<RtspConnection>(shared_from_this(), event_loop_->GetTaskScheduler().get(), sockfd);
+	TaskScheduler *scheduler = event_loop_->GetTaskScheduler().get();
+	auto conn = std::make_shared<RtspConnection>(shared_from_this(), scheduler, sockfd);
+
+	// A client that has not reached a stream by now is closed, so that
+	// connections which never send a request, or never pass the authenticator,
+	// do not pile up. The timer runs on the thread that serves the connection.
+	if (handshake_timeout_ms_ > 0) {
+		std::weak_ptr<RtspConnection> weak_conn = conn;
+		scheduler->AddTimer([weak_conn]() {
+			auto conn = weak_conn.lock();
+			if (conn && !conn->IsClosed() && conn->GetMediaSessionId() == 0) {
+				conn->Disconnect();
+			}
+			return false;
+		}, handshake_timeout_ms_);
+	}
+
+	return conn;
 }
 

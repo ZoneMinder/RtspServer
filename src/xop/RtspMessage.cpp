@@ -9,9 +9,41 @@
 
 #include "RtspMessage.h"
 #include "media.h"
+#include <cstdlib>
+#include <sstream>
 
 using namespace std;
 using namespace xop;
+
+// Far longer than a real request line. A PLAY reply repeats the url for each track
+// in a 2048 byte buffer, so a longer one would not fit there either.
+static const size_t kMaxRequestLineSize = 1024;
+
+bool xop::SplitRtspUrl(const string& url, string& ip, uint16_t& port, string& suffix)
+{
+	const size_t begin = 7;
+	if(url.compare(0, begin, "rtsp://") != 0) {
+		return false;
+	}
+
+	size_t slash = url.find('/', begin);
+	if(slash == string::npos || slash == begin || slash + 1 == url.size()) {
+		return false;
+	}
+
+	ip = url.substr(begin, slash - begin);
+	suffix = url.substr(slash + 1);
+	port = 554;
+
+	size_t colon = ip.find(':');
+	if(colon != string::npos && colon != 0 && colon + 1 != ip.size()
+		&& ip.find_first_not_of("0123456789", colon + 1) == string::npos) {
+		port = (uint16_t)strtoul(ip.c_str() + colon + 1, nullptr, 10);
+		ip.resize(colon);
+	}
+
+	return true;
+}
 
 bool RtspRequest::ParseRequest(BufferReader *buffer)
 {
@@ -56,16 +88,18 @@ bool RtspRequest::ParseRequest(BufferReader *buffer)
 
 bool RtspRequest::ParseRequestLine(const char* begin, const char* end)
 {
-	string message(begin, end);
-	char method[64] = {0};
-	char url[512] = {0};
-	char version[64] = {0};
+	if((size_t)(end - begin) > kMaxRequestLineSize) {
+		return false;
+	}
 
-	if(sscanf(message.c_str(), "%s %s %s", method, url, version) != 3) {
+	// The client chooses the length of each part, so none may go into a fixed size buffer.
+	string message(begin, end);
+	string method_str, url, version;
+	istringstream line(message.c_str());
+	if(!(line >> method_str >> url >> version)) {
 		return true; 
 	}
 
-	string method_str(method);
 	if(method_str == "OPTIONS") {
 		method_ = OPTIONS;
 	}
@@ -89,30 +123,18 @@ bool RtspRequest::ParseRequestLine(const char* begin, const char* end)
 		return false;
 	}
 
-	if(strncmp(url, "rtsp://", 7) != 0) {
-		return false;
-	}
-
 	// parse url
 	uint16_t port = 0;
-	char ip[64] = {0};
-	char suffix[256] = {0};
-
-	if(sscanf(url+7, "%[^:]:%hu/%s", ip, &port, suffix) == 3) {
-
-	}
-	else if(sscanf(url+7, "%[^/]/%s", ip, suffix) == 2) {
-		port = 554;
-	}
-	else {
+	string ip, suffix;
+	if(!SplitRtspUrl(url, ip, port, suffix)) {
 		return false;
 	}
 
-	request_line_param_.emplace("url", make_pair(string(url), 0));
-	request_line_param_.emplace("url_ip", make_pair(string(ip), 0));
+	request_line_param_.emplace("url", make_pair(url, 0));
+	request_line_param_.emplace("url_ip", make_pair(ip, 0));
 	request_line_param_.emplace("url_port", make_pair("", (uint32_t)port));
-	request_line_param_.emplace("url_suffix", make_pair(string(suffix), 0));
-	request_line_param_.emplace("version", make_pair(string(version), 0));
+	request_line_param_.emplace("url_suffix", make_pair(suffix, 0));
+	request_line_param_.emplace("version", make_pair(version, 0));
 	request_line_param_.emplace("method", make_pair(move(method_str), 0));
 
 	state_ = kParseHeadersLine;
@@ -274,8 +296,9 @@ bool RtspRequest::ParseAuthorization(std::string& message)
 	std::size_t pos = message.find("Authorization");
 	if (pos != std::string::npos) {
 		if ((pos = message.find("response=")) != std::string::npos) {
-			auth_response_ = message.substr(pos + 10, 32);
-			if (auth_response_.size() == 32) {
+			// substr throws when it starts past the end of the message
+			if (message.size() >= pos + 10 + 32) {
+				auth_response_ = message.substr(pos + 10, 32);
 				return true;
 			}
 		}
@@ -591,20 +614,26 @@ size_t RtspRequest::BuildUnauthorizedRes(const char* buf, size_t buf_size, const
 
 bool RtspResponse::ParseResponse(xop::BufferReader *buffer)
 {
-	if (strstr(buffer->Peek(), "\r\n\r\n") != NULL) {
-		if (strstr(buffer->Peek(), "OK") == NULL) {
+	// The buffer has no terminator, so it is searched as a string of its own
+	// length. strstr() read on past the end of it.
+	string message(buffer->Peek(), buffer->ReadableBytes());
+	size_t end = message.find("\r\n\r\n");
+	if (end != string::npos) {
+		message.resize(end);
+		if (message.find("OK") == string::npos) {
 			return false;
 		}
 
-		char* ptr = strstr(buffer->Peek(), "Session");
-		if (ptr != NULL) {
-			char session_id[50] = {0};
-			if (sscanf(ptr, "%*[^:]: %s", session_id) == 1)
+		size_t pos = message.find("Session");
+		if (pos != string::npos) {
+			size_t colon = message.find(':', pos);
+			string session_id;
+			if (colon != string::npos && istringstream(message.substr(colon + 1)) >> session_id)
 				session_ = session_id;
 		}
 
 		cseq_++;
-		buffer->RetrieveUntil("\r\n\r\n");
+		buffer->Retrieve(end + 4);
 	}
 
 	return true;

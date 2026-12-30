@@ -36,7 +36,7 @@ public:
     bool SetupRtpOverMulticast(MediaChannelId channel_id, std::string ip, uint16_t port);
 
     uint32_t GetRtpSessionId() const
-    { return (uint32_t)((size_t)(this)); }
+    { return rtp_session_id_; }
 
     uint16_t GetRtpPort(MediaChannelId channel_id) const
     { return local_rtp_port_[channel_id]; }
@@ -91,7 +91,8 @@ private:
     std::string rtsp_ip_;
     uint16_t rtsp_port_;
 
-    TransportMode transport_mode_;
+    uint32_t rtp_session_id_ = 0;
+    TransportMode transport_mode_ = RTP_OVER_TCP;
     bool is_multicast_ = false;
 
 	bool is_closed_ = false;

@@ -60,7 +60,7 @@ std::string H264Source::Base64Encode(const uint8_t* data, size_t size)
 string H264Source::GetMediaDescription(uint16_t port)
 {
     char buf[100] = {0};
-    sprintf(buf, "m=video %hu RTP/AVP 96", port); // \r\nb=AS:2000
+    snprintf(buf, sizeof(buf), "m=video %hu RTP/AVP 96", port); // \r\nb=AS:2000
     return string(buf);
 }
 
@@ -79,15 +79,18 @@ string H264Source::GetAttribute()
         std::string sps_b64 = Base64Encode(sps_.data(), sps_.size());
         std::string pps_b64 = Base64Encode(pps_.data(), pps_.size());
 
-        char buf[512];
-        sprintf(buf, "\r\na=fmtp:96 packetization-mode=1;profile-level-id=%06X;sprop-parameter-sets=%s,%s",
-                profile_level_id, sps_b64.c_str(), pps_b64.c_str());
-        attr += buf;
+        // The camera chooses the size of the SPS and PPS, so they may not go
+        // through a fixed size buffer.
+        char profile[16];
+        snprintf(profile, sizeof(profile), "%06X", profile_level_id);
+        attr += "\r\na=fmtp:96 packetization-mode=1;profile-level-id=";
+        attr += profile;
+        attr += ";sprop-parameter-sets=" + sps_b64 + "," + pps_b64;
     }
 
     if (width_ > 0 && height_ > 0) {
         char buf[64];
-        sprintf(buf, "\r\na=x-dimensions:%u,%u", width_, height_);
+        snprintf(buf, sizeof(buf), "\r\na=x-dimensions:%u,%u", width_, height_);
         attr += buf;
     }
     return attr;
