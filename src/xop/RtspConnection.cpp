@@ -296,6 +296,12 @@ void RtspConnection::HandleCmdSetup()
 		goto server_error;
 	}
 
+	// Setting a track up again would replace the sockets and the RTCP channel
+	// that the event loop is using.
+	if(rtp_conn_->IsSetup(channel_id)) {
+		goto server_error;
+	}
+
 	if(media_session->IsMulticast())  {
 		std::string multicast_ip = media_session->GetMulticastIp();
 		if(rtsp_request_->GetTransportMode() == RTP_OVER_MULTICAST) {
